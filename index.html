@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#274A34">
+<title>First Due — Parker District Street Drills</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@600;700&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root{
+    color-scheme: only light;
+    --kraft:#EFE7D6; --kraft-2:#E5DAC2; --cream:#F8F3E7;
+    --ink:#26241C; --ink-soft:#5C564A;
+    --pine:#274A34; --pine-deep:#1B3625;
+    --ember:#D9652B; --ember-deep:#B84E1B;
+    --line:#C9BCA0; --ok:#2F6E44; --bad:#A83226;
+    --shadow:0 6px 24px rgba(38,36,28,.22);
+  }
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    font-family:'Poppins',system-ui,sans-serif;color:var(--ink);
+    background:var(--kraft);overflow:hidden;
+  }
+  h1,h2,h3,.slab{font-family:'Zilla Slab','Rockwell',serif}
+
+  #map{position:fixed;inset:0;background:var(--kraft-2)}
+  .leaflet-container{font-family:'Poppins',sans-serif}
+
+  /* ---------- top bar ---------- */
+  .topbar{
+    position:fixed;top:0;left:0;right:0;z-index:1100;
+    display:none;align-items:center;gap:10px;
+    padding:calc(env(safe-area-inset-top,0px) + 10px) 14px 10px;
+    background:linear-gradient(180deg,rgba(239,231,214,.97),rgba(239,231,214,.88) 70%,rgba(239,231,214,0));
+    pointer-events:none;
+  }
+  .topbar.on{display:flex}
+  .topbar .pill{
+    pointer-events:auto;background:var(--pine);color:var(--cream);
+    border-radius:999px;padding:6px 13px;font-size:clamp(.72rem,3vw,.8rem);
+    font-weight:600;letter-spacing:.04em;box-shadow:var(--shadow);white-space:nowrap;
+  }
+  .topbar .pill.ember{background:var(--ember)}
+  .topbar .spacer{flex:1}
+  .topbar button.quit{
+    pointer-events:auto;background:var(--cream);border:1.5px solid var(--line);
+    color:var(--ink-soft);border-radius:999px;padding:6px 13px;font-weight:600;
+    font-size:clamp(.72rem,3vw,.8rem);cursor:pointer;font-family:inherit;
+  }
+
+  /* ---------- dispatch card ---------- */
+  .dispatch{
+    position:fixed;left:50%;transform:translateX(-50%);
+    bottom:calc(env(safe-area-inset-bottom,0px) + 12px);
+    width:min(560px,calc(100vw - 20px));z-index:1100;display:none;
+  }
+  .dispatch.on{display:block}
+  .card{
+    background:var(--cream);border:1.5px solid var(--line);border-left:6px solid var(--ember);
+    border-radius:12px;box-shadow:var(--shadow);padding:14px 16px;
+  }
+  .eyebrow{
+    display:flex;align-items:center;gap:8px;
+    font-size:.68rem;font-weight:600;letter-spacing:.14em;color:var(--pine);
+    text-transform:uppercase;margin-bottom:4px;
+  }
+  .eyebrow .dot{width:8px;height:8px;border-radius:50%;background:var(--ember);animation:blink 1.6s infinite}
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+  @media (prefers-reduced-motion: reduce){.eyebrow .dot{animation:none}}
+  .callout{
+    font-family:'Zilla Slab',serif;font-weight:700;
+    font-size:clamp(1.25rem,5.4vw,1.7rem);line-height:1.15;text-transform:uppercase;
+  }
+  .subline{font-size:clamp(.78rem,3.2vw,.86rem);color:var(--ink-soft);margin-top:3px}
+  .subline.good{color:var(--ok);font-weight:600}
+  .subline.miss{color:var(--bad);font-weight:600}
+  .choices{display:grid;grid-template-columns:1fr;gap:8px;margin-top:12px}
+  .choices button{
+    font-family:'Zilla Slab',serif;font-weight:600;font-size:clamp(.95rem,4vw,1.05rem);
+    text-align:left;padding:11px 14px;border-radius:9px;cursor:pointer;
+    background:var(--kraft);border:1.5px solid var(--line);color:var(--ink);
+  }
+  .choices button:active{transform:scale(.99)}
+  .choices button.right{background:var(--ok);border-color:var(--ok);color:#fff}
+  .choices button.wrong{background:var(--bad);border-color:var(--bad);color:#fff}
+  .nextrow{display:flex;justify-content:flex-end;margin-top:12px}
+  .btn{
+    font-family:'Poppins',sans-serif;font-weight:600;font-size:clamp(.85rem,3.6vw,.95rem);
+    border:none;border-radius:10px;padding:11px 20px;cursor:pointer;color:var(--cream);
+    background:var(--pine);box-shadow:0 3px 10px rgba(27,54,37,.35);
+  }
+  .btn.ember{background:var(--ember);box-shadow:0 3px 10px rgba(184,78,27,.35)}
+  .btn.ghost{background:transparent;color:var(--pine);border:1.5px solid var(--pine);box-shadow:none}
+  .btn:active{transform:translateY(1px)}
+  .btn:focus-visible,.choices button:focus-visible,.home-btn:focus-visible{outline:3px solid var(--ember);outline-offset:2px}
+
+  /* ---------- overlays ---------- */
+  .overlay{
+    position:fixed;inset:0;z-index:1200;display:none;overflow-y:auto;
+    background:var(--kraft);
+    background-image:radial-gradient(rgba(38,36,28,.05) 1px,transparent 1px);
+    background-size:22px 22px;
+    padding:calc(env(safe-area-inset-top,0px) + 26px) 20px calc(env(safe-area-inset-bottom,0px) + 30px);
+  }
+  .overlay.on{display:block}
+  .sheet{max-width:520px;margin:0 auto}
+  .badge{
+    display:inline-block;background:var(--pine);color:var(--cream);
+    font-size:.66rem;font-weight:600;letter-spacing:.18em;text-transform:uppercase;
+    padding:5px 12px;border-radius:4px;margin-bottom:14px;
+  }
+  .title{
+    font-size:clamp(2.5rem,11vw,3.6rem);font-weight:700;line-height:.95;
+    text-transform:uppercase;color:var(--pine-deep);letter-spacing:.01em;
+  }
+  .title .ember-text{color:var(--ember)}
+  .tagline{color:var(--ink-soft);font-size:clamp(.85rem,3.6vw,.95rem);margin:10px 0 4px;max-width:40ch}
+  .rule{border:none;border-top:2px solid var(--line);margin:20px 0}
+  .home-btn{
+    display:flex;align-items:center;gap:14px;width:100%;text-align:left;
+    background:var(--cream);border:1.5px solid var(--line);border-radius:12px;
+    padding:15px 16px;margin-bottom:11px;cursor:pointer;box-shadow:0 2px 8px rgba(38,36,28,.08);
+  }
+  .home-btn:active{transform:scale(.995)}
+  .home-btn .glyph{
+    flex:none;width:44px;height:44px;border-radius:10px;display:flex;align-items:center;justify-content:center;
+    background:var(--pine);color:var(--cream);font-family:'Zilla Slab',serif;font-weight:700;font-size:1.15rem;
+  }
+  .home-btn.ember .glyph{background:var(--ember)}
+  .home-btn .lab{font-family:'Zilla Slab',serif;font-weight:700;font-size:clamp(1.05rem,4.6vw,1.2rem);text-transform:uppercase}
+  .home-btn .sub{font-size:clamp(.76rem,3.2vw,.82rem);color:var(--ink-soft);margin-top:1px}
+  .minirow{display:flex;gap:14px;flex-wrap:wrap;margin-top:6px}
+  .minilink{background:none;border:none;cursor:pointer;font-family:inherit;font-weight:600;font-size:.82rem;color:var(--pine);text-decoration:underline;text-underline-offset:3px;padding:4px 0}
+
+  .statgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:16px 0}
+  .stat{background:var(--cream);border:1.5px solid var(--line);border-radius:10px;padding:12px 14px}
+  .stat .num{font-family:'Zilla Slab',serif;font-weight:700;font-size:clamp(1.5rem,7vw,2rem);color:var(--pine-deep)}
+  .stat .cap{font-size:.7rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft)}
+
+  table.board{width:100%;border-collapse:collapse;background:var(--cream);border:1.5px solid var(--line);border-radius:10px;overflow:hidden}
+  .board th{background:var(--pine);color:var(--cream);font-size:.68rem;letter-spacing:.1em;text-transform:uppercase;padding:8px 12px;text-align:left}
+  .board td{padding:9px 12px;border-top:1px solid var(--line);font-size:.9rem}
+  .board td.slab{font-weight:700}
+
+  label.field{display:block;font-size:.72rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft);margin:12px 0 4px}
+  input.field{
+    width:100%;padding:10px 12px;border:1.5px solid var(--line);border-radius:8px;
+    background:var(--cream);font-family:inherit;font-size:1rem;color:var(--ink);
+  }
+  input.field:focus-visible{outline:3px solid var(--ember);outline-offset:1px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+  .note{font-size:.78rem;color:var(--ink-soft);margin-top:10px;line-height:1.5}
+
+  /* ---------- loading / error ---------- */
+  .center-card{
+    position:fixed;inset:0;z-index:1300;display:none;align-items:center;justify-content:center;
+    background:rgba(239,231,214,.94);padding:20px;
+  }
+  .center-card.on{display:flex}
+  .center-card .card{max-width:420px;width:100%;border-left-color:var(--pine)}
+  .spinner{width:26px;height:26px;border:3px solid var(--line);border-top-color:var(--ember);border-radius:50%;animation:spin 1s linear infinite;margin-bottom:10px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion: reduce){.spinner{animation-duration:2.5s}}
+
+  .toast{
+    position:fixed;top:calc(env(safe-area-inset-top,0px) + 64px);left:50%;transform:translateX(-50%);
+    z-index:1400;background:var(--pine-deep);color:var(--cream);padding:9px 16px;border-radius:999px;
+    font-size:.82rem;font-weight:500;box-shadow:var(--shadow);display:none;max-width:calc(100vw - 30px);text-align:center;
+  }
+  .toast.on{display:block}
+</style>
+</head>
+<body>
+
+<div id="map" aria-label="District map"></div>
+
+<!-- top bar during drills -->
+<div class="topbar" id="topbar">
+  <span class="pill" id="qcount">Q 1/10</span>
+  <span class="pill ember" id="streakpill">Streak 0</span>
+  <span class="pill" id="scorepill">0 pts</span>
+  <span class="spacer"></span>
+  <button class="quit" id="quitBtn">End</button>
+</div>
+
+<!-- dispatch card -->
+<div class="dispatch" id="dispatch">
+  <div class="card">
+    <div class="eyebrow"><span class="dot"></span><span id="modeLabel">Dispatch</span></div>
+    <div class="callout" id="callout">—</div>
+    <div class="subline" id="subline"></div>
+    <div class="choices" id="choices" style="display:none"></div>
+    <div class="nextrow" id="nextrow" style="display:none">
+      <button class="btn ember" id="nextBtn">Next call</button>
+    </div>
+  </div>
+</div>
+
+<!-- home -->
+<div class="overlay on" id="home">
+  <div class="sheet">
+    <span class="badge">Parker District Fire — Training Division</span>
+    <h1 class="title">First<br><span class="ember-text">Due</span></h1>
+    <p class="tagline">Know your district before the tones drop. Street drills built from live OpenStreetMap data for the Parker first-due area.</p>
+    <hr class="rule">
+    <button class="home-btn ember" id="startLocate">
+      <span class="glyph">L</span>
+      <span><span class="lab">Locate Drill</span><br><span class="sub">Dispatch gives the street — tap it on the map</span></span>
+    </button>
+    <button class="home-btn" id="startIdentify">
+      <span class="glyph">ID</span>
+      <span><span class="lab">Identify Drill</span><br><span class="sub">A street lights up — name it from four options</span></span>
+    </button>
+    <button class="home-btn" id="openStats">
+      <span class="glyph">§</span>
+      <span><span class="lab">District Standing</span><br><span class="sub">Mastery, accuracy, and the crew board</span></span>
+    </button>
+    <div class="minirow">
+      <button class="minilink" id="openSettings">District settings</button>
+      <button class="minilink" id="refreshData">Refresh street data</button>
+    </div>
+    <p class="note" id="dataNote"></p>
+  </div>
+</div>
+
+<!-- stats -->
+<div class="overlay" id="stats">
+  <div class="sheet">
+    <span class="badge">District Standing</span>
+    <div class="statgrid">
+      <div class="stat"><div class="num" id="stTotal">—</div><div class="cap">Streets in district</div></div>
+      <div class="stat"><div class="num" id="stMastered">—</div><div class="cap">Mastered</div></div>
+      <div class="stat"><div class="num" id="stAcc">—</div><div class="cap">Lifetime accuracy</div></div>
+      <div class="stat"><div class="num" id="stDrilled">—</div><div class="cap">Streets drilled</div></div>
+    </div>
+    <h3 class="slab" style="margin:18px 0 8px;text-transform:uppercase">Crew board</h3>
+    <table class="board"><thead><tr><th>#</th><th>Crew</th><th>Score</th><th>Date</th></tr></thead><tbody id="boardBody"></tbody></table>
+    <div class="nextrow" style="margin-top:18px;justify-content:flex-start;gap:10px">
+      <button class="btn" id="statsBack">Back</button>
+      <button class="btn ghost" id="resetProgress">Reset progress</button>
+    </div>
+  </div>
+</div>
+
+<!-- summary -->
+<div class="overlay" id="summary">
+  <div class="sheet">
+    <span class="badge">End of Shift Report</span>
+    <h2 class="title" style="font-size:clamp(1.9rem,8vw,2.6rem)" id="sumHead">Drill complete</h2>
+    <div class="statgrid">
+      <div class="stat"><div class="num" id="sumScore">0</div><div class="cap">Score</div></div>
+      <div class="stat"><div class="num" id="sumRight">0/10</div><div class="cap">Correct</div></div>
+      <div class="stat"><div class="num" id="sumStreak">0</div><div class="cap">Best streak</div></div>
+      <div class="stat"><div class="num" id="sumMast">0</div><div class="cap">Mastered total</div></div>
+    </div>
+    <div id="initialsRow">
+      <label class="field" for="initials">Log it — initials for the crew board</label>
+      <input class="field" id="initials" maxlength="3" placeholder="ABC" autocomplete="off" style="text-transform:uppercase;font-family:'Zilla Slab',serif;font-weight:700;letter-spacing:.3em">
+    </div>
+    <div class="nextrow" style="margin-top:16px;justify-content:flex-start;gap:10px">
+      <button class="btn ember" id="sumAgain">Run it again</button>
+      <button class="btn" id="sumHome">Home</button>
+    </div>
+  </div>
+</div>
+
+<!-- settings -->
+<div class="overlay" id="settings">
+  <div class="sheet">
+    <span class="badge">District Settings</span>
+    <p class="note" style="margin-top:0">Bounding box for the first-due area. Streets are pulled from OpenStreetMap inside this box. Tighten or widen it, then reload data.</p>
+    <div class="grid2">
+      <div><label class="field" for="bbN">North lat</label><input class="field" id="bbN" inputmode="decimal"></div>
+      <div><label class="field" for="bbS">South lat</label><input class="field" id="bbS" inputmode="decimal"></div>
+      <div><label class="field" for="bbW">West lng</label><input class="field" id="bbW" inputmode="decimal"></div>
+      <div><label class="field" for="bbE">East lng</label><input class="field" id="bbE" inputmode="decimal"></div>
+    </div>
+    <div class="nextrow" style="margin-top:18px;justify-content:flex-start;gap:10px">
+      <button class="btn ember" id="saveSettings">Save & reload data</button>
+      <button class="btn" id="settingsBack">Back</button>
+    </div>
+    <p class="note">Tip: quiz basemap is intentionally label-free so nobody can cheat off the tiles. Street data caches on this device after the first load.</p>
+  </div>
+</div>
+
+<!-- loading / error -->
+<div class="center-card" id="loader">
+  <div class="card">
+    <div class="spinner" id="loaderSpin"></div>
+    <div class="callout" style="font-size:1.1rem" id="loaderHead">Pulling district streets…</div>
+    <div class="subline" id="loaderSub">First load fetches live data from OpenStreetMap, then it's cached on this device.</div>
+    <div class="nextrow" id="loaderRetry" style="display:none"><button class="btn ember" id="retryBtn">Retry</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+(function(){
+"use strict";
+
+/* ================= CONFIG ================= */
+var DEFAULT_BBOX = { south:34.815, west:-82.475, north:34.885, east:-82.395 };
+var OVERPASS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+  "https://overpass.osm.ch/api/interpreter",
+  "https://overpass.osm.jp/api/interpreter"
+];
+var lastErrors = [];
+var HIGHWAYS = "^(trunk|primary|secondary|tertiary|residential|unclassified|living_street)$";
+var QUESTIONS_PER_SESSION = 10;
+var MASTERY_INTERVAL = 4; /* days interval at which a street counts as mastered */
+
+var LS = {
+  bbox:"fd_bbox_v1", data:"fd_streets_v1", srs:"fd_srs_v1", board:"fd_board_v1"
+};
+
+/* ================= STATE ================= */
+var bbox = load(LS.bbox) || DEFAULT_BBOX;
+var srs  = load(LS.srs)  || {};
+var board= load(LS.board)|| [];
+var streets = null;         /* { name: [ [ [lat,lng],... ], ... ] } */
+var names = [];
+var districtBounds = null;
+
+var drill = null; /* {mode, qNum, correct, score, streak, best, current, lastName, awaiting} */
+
+var map, baseLayer, gridLayer, hitLayer, hlLayer;
+
+function load(k){ try{ var v=localStorage.getItem(k); return v?JSON.parse(v):null; }catch(e){ return null; } }
+function save(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+function $(id){ return document.getElementById(id); }
+
+/* ================= MAP ================= */
+function initMap(){
+  map = L.map("map",{ zoomControl:false, attributionControl:true });
+  baseLayer = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png",{
+    maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>'
+  }).addTo(map);
+  gridLayer = L.layerGroup().addTo(map);
+  hitLayer  = L.layerGroup().addTo(map);
+  hlLayer   = L.layerGroup().addTo(map);
+  map.setView([ (bbox.north+bbox.south)/2, (bbox.east+bbox.west)/2 ], 13);
+}
+
+function renderStreets(){
+  gridLayer.clearLayers(); hitLayer.clearLayers(); hlLayer.clearLayers();
+  names.forEach(function(n){
+    var segs = streets[n];
+    L.polyline(segs,{ color:"#274A34", weight:2, opacity:0.5, interactive:false }).addTo(gridLayer);
+    var hit = L.polyline(segs,{ color:"#000", weight:26, opacity:0.001 });
+    hit.on("click", function(){ onStreetTap(n); });
+    hit.addTo(hitLayer);
+  });
+  districtBounds = L.latLngBounds([[bbox.south,bbox.west],[bbox.north,bbox.east]]);
+}
+
+function highlight(name, color){
+  hlLayer.clearLayers();
+  if(!name) return null;
+  var line = L.polyline(streets[name],{ color:color, weight:6, opacity:0.95, interactive:false });
+  line.addTo(hlLayer);
+  return line;
+}
+
+/* ================= DATA ================= */
+function cacheKey(){ return [bbox.south,bbox.west,bbox.north,bbox.east].map(function(x){return (+x).toFixed(4);}).join(","); }
+
+function loadStreets(force){
+  var cached = load(LS.data);
+  if(!force && cached && cached.key===cacheKey() && cached.groups){
+    ingest(cached.groups); return;
+  }
+  showLoader(true,false);
+  fetchOverpass(0);
+}
+
+function fetchOverpass(i){
+  if(i===0) lastErrors = [];
+  if(i>=OVERPASS.length){ showLoader(true,true); return; }
+  var q = '[out:json][timeout:60];way["highway"~"'+HIGHWAYS+'"]["name"]('+
+          bbox.south+','+bbox.west+','+bbox.north+','+bbox.east+');out geom;';
+  var ctrl = ("AbortController" in window) ? new AbortController() : null;
+  var tm = ctrl ? setTimeout(function(){ ctrl.abort(); }, 45000) : null;
+  $("loaderSub").textContent = "Trying data source "+(i+1)+" of "+OVERPASS.length+"…";
+  fetch(OVERPASS[i],{ method:"POST", body:"data="+encodeURIComponent(q),
+      headers:{ "Content-Type":"application/x-www-form-urlencoded" },
+      signal: ctrl ? ctrl.signal : undefined })
+    .then(function(r){ if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); })
+    .then(function(json){
+      var groups = {};
+      (json.elements||[]).forEach(function(el){
+        if(!el.tags || !el.tags.name || !el.geometry) return;
+        var pts = el.geometry.map(function(g){ return [ +g.lat.toFixed(5), +g.lon.toFixed(5) ]; });
+        if(pts.length<2) return;
+        var nm = el.tags.name;
+        if(!groups[nm]) groups[nm]=[];
+        groups[nm].push(pts);
+      });
+      if(Object.keys(groups).length < 8) throw new Error("Too few streets returned ("+Object.keys(groups).length+")");
+      if(tm) clearTimeout(tm);
+      save(LS.data,{ key:cacheKey(), groups:groups, ts:Date.now() });
+      ingest(groups);
+    })
+    .catch(function(err){
+      if(tm) clearTimeout(tm);
+      var msg = (err && err.name==="AbortError") ? "timed out" : (err && err.message ? err.message : "unknown error");
+      lastErrors.push(OVERPASS[i].split("/")[2]+": "+msg);
+      console.warn("Overpass fetch failed", OVERPASS[i], err);
+      fetchOverpass(i+1);
+    });
+}
+
+function ingest(groups){
+  streets = groups;
+  names = Object.keys(groups).sort();
+  renderStreets();
+  showLoader(false,false);
+  $("dataNote").textContent = names.length + " named streets loaded for the current district box.";
+  map.fitBounds(districtBounds,{ padding:[10,10] });
+}
+
+function showLoader(on, failed){
+  var el = $("loader");
+  el.classList.toggle("on", on);
+  $("loaderSpin").style.display = failed ? "none" : "block";
+  $("loaderRetry").style.display = failed ? "flex" : "none";
+  if(failed){
+    $("loaderHead").textContent = "Couldn't reach street data";
+    var detail = lastErrors.length ? " Details — " + lastErrors.join(" · ") : "";
+    $("loaderSub").textContent = "All data sources failed. Check your connection and hit Retry." + detail;
+  } else {
+    $("loaderHead").textContent = "Pulling district streets…";
+    $("loaderSub").textContent = "First load fetches live data from OpenStreetMap, then it's cached on this device.";
+  }
+}
+
+/* ================= SRS PICKER ================= */
+function pickName(exclude){
+  var now = Date.now();
+  var pool = [];
+  names.forEach(function(n){
+    if(n===exclude) return;
+    var r = srs[n], w;
+    if(!r) w = 3;                                        /* new street */
+    else if(r.due<=now) w = 2 + Math.min((now-r.due)/86400000, 5); /* overdue */
+    else w = 0.15;                                       /* known, not due */
+    pool.push([n,w]);
+  });
+  var total = pool.reduce(function(s,p){return s+p[1];},0);
+  var roll = Math.random()*total;
+  for(var i=0;i<pool.length;i++){ roll-=pool[i][1]; if(roll<=0) return pool[i][0]; }
+  return pool[pool.length-1][0];
+}
+
+function grade(name, ok){
+  var now = Date.now();
+  var r = srs[name] || { iv:0, seen:0, ok:0 };
+  r.seen++;
+  if(ok){ r.ok++; r.iv = r.iv ? Math.min(r.iv*2,64) : 1; r.due = now + r.iv*86400000; }
+  else  { r.iv = 0; r.due = now + 3*60000; }
+  srs[name] = r; save(LS.srs, srs);
+}
+
+function masteredCount(){
+  return names.filter(function(n){ var r=srs[n]; return r && r.iv>=MASTERY_INTERVAL; }).length;
+}
+
+/* ================= DRILL FLOW ================= */
+function startDrill(mode){
+  if(!streets || names.length<4){ toast("Street data isn't loaded yet."); return; }
+  drill = { mode:mode, qNum:0, correct:0, score:0, streak:0, best:0, current:null, lastName:null, awaiting:false };
+  hideAllOverlays();
+  $("topbar").classList.add("on");
+  $("dispatch").classList.add("on");
+  nextQuestion();
+}
+
+function nextQuestion(){
+  drill.qNum++;
+  if(drill.qNum > QUESTIONS_PER_SESSION){ endSession(); return; }
+  drill.awaiting = true;
+  var name = pickName(drill.lastName);
+  drill.lastName = name;
+  drill.current = name;
+  hlLayer.clearLayers();
+  $("nextrow").style.display="none";
+  $("subline").textContent=""; $("subline").className="subline";
+  updateHud();
+
+  if(drill.mode==="locate"){
+    $("modeLabel").textContent = "Dispatch — Locate";
+    $("callout").textContent = name;
+    $("subline").textContent = "Tap the street on the map.";
+    $("choices").style.display="none";
+    map.fitBounds(districtBounds,{ padding:[10,10] });
+  } else {
+    $("modeLabel").textContent = "Size-Up — Identify";
+    $("callout").textContent = "What street is this?";
+    var line = highlight(name, "#D9652B");
+    map.fitBounds(line.getBounds().pad(0.9),{ maxZoom:16 });
+    var opts = [name];
+    while(opts.length<4){
+      var d = names[Math.floor(Math.random()*names.length)];
+      if(opts.indexOf(d)===-1) opts.push(d);
+    }
+    opts.sort(function(){ return Math.random()-0.5; });
+    var box = $("choices"); box.innerHTML=""; box.style.display="grid";
+    opts.forEach(function(o){
+      var b = document.createElement("button");
+      b.textContent = o;
+      b.addEventListener("click", function(){ onChoice(o,b); });
+      box.appendChild(b);
+    });
+  }
+}
+
+function onStreetTap(name){
+  if(!drill || drill.mode!=="locate" || !drill.awaiting) return;
+  drill.awaiting = false;
+  var target = drill.current;
+  var ok = (name===target);
+  grade(target, ok);
+  if(ok){
+    highlight(target,"#2F6E44");
+    hit(true);
+    $("subline").textContent = "Correct. Good knowledge.";
+    $("subline").className = "subline good";
+  } else {
+    highlight(target,"#D9652B");
+    L.polyline(streets[name],{ color:"#A83226", weight:5, opacity:.9, interactive:false }).addTo(hlLayer);
+    hit(false);
+    $("subline").textContent = "That was "+name+". The orange line is "+target+".";
+    $("subline").className = "subline miss";
+    if(navigator.vibrate) navigator.vibrate(80);
+  }
+  updateHud();
+  $("nextrow").style.display="flex";
+}
+
+function onChoice(choice, btn){
+  if(!drill || !drill.awaiting) return;
+  drill.awaiting = false;
+  var target = drill.current;
+  var ok = (choice===target);
+  grade(target, ok);
+  var btns = $("choices").querySelectorAll("button");
+  btns.forEach(function(b){
+    if(b.textContent===target) b.classList.add("right");
+    else if(b===btn && !ok) b.classList.add("wrong");
+    b.disabled = true;
+  });
+  if(ok){ hit(true); $("subline").textContent="Correct."; $("subline").className="subline good"; }
+  else { hit(false); $("subline").textContent="It's "+target+"."; $("subline").className="subline miss";
+         if(navigator.vibrate) navigator.vibrate(80); }
+  updateHud();
+  $("nextrow").style.display="flex";
+}
+
+function hit(ok){
+  if(ok){
+    drill.correct++; drill.streak++;
+    if(drill.streak>drill.best) drill.best = drill.streak;
+    drill.score += 10 + 2*(drill.streak-1);
+  } else {
+    drill.streak = 0;
+  }
+}
+
+function updateHud(){
+  $("qcount").textContent = "Q "+Math.min(drill.qNum,QUESTIONS_PER_SESSION)+"/"+QUESTIONS_PER_SESSION;
+  $("streakpill").textContent = "Streak "+drill.streak;
+  $("scorepill").textContent = drill.score+" pts";
+}
+
+function endSession(){
+  $("topbar").classList.remove("on");
+  $("dispatch").classList.remove("on");
+  hlLayer.clearLayers();
+  $("sumScore").textContent = drill.score;
+  $("sumRight").textContent = drill.correct+"/"+QUESTIONS_PER_SESSION;
+  $("sumStreak").textContent = drill.best;
+  $("sumMast").textContent = masteredCount();
+  $("sumHead").textContent = drill.correct>=9 ? "Squared away" : drill.correct>=6 ? "Solid work" : "Back on the map";
+  $("initials").value = "";
+  $("initialsRow").style.display = drill.score>0 ? "block" : "none";
+  $("summary").classList.add("on");
+}
+
+function logBoard(){
+  var ini = ($("initials").value||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,3);
+  if(!ini || !drill || drill.score<=0) return;
+  board.push({ ini:ini, score:drill.score, date:new Date().toLocaleDateString() });
+  board.sort(function(a,b){ return b.score-a.score; });
+  board = board.slice(0,10);
+  save(LS.board, board);
+}
+
+function quitDrill(){
+  drill = null;
+  $("topbar").classList.remove("on");
+  $("dispatch").classList.remove("on");
+  hlLayer.clearLayers();
+  $("home").classList.add("on");
+}
+
+/* ================= SCREENS ================= */
+function hideAllOverlays(){
+  ["home","stats","summary","settings"].forEach(function(id){ $(id).classList.remove("on"); });
+}
+
+function openStats(){
+  hideAllOverlays();
+  var total=0, ok=0, drilled=0;
+  names.forEach(function(n){ var r=srs[n]; if(r){ drilled++; total+=r.seen; ok+=r.ok; } });
+  $("stTotal").textContent = names.length || "—";
+  $("stMastered").textContent = masteredCount();
+  $("stAcc").textContent = total ? Math.round(100*ok/total)+"%" : "—";
+  $("stDrilled").textContent = drilled;
+  var tb = $("boardBody"); tb.innerHTML="";
+  if(!board.length){
+    tb.innerHTML = '<tr><td colspan="4" style="color:var(--ink-soft)">No runs logged yet. First drill sets the bar.</td></tr>';
+  } else {
+    board.forEach(function(e,i){
+      var tr = document.createElement("tr");
+      tr.innerHTML = "<td>"+(i+1)+"</td><td class='slab'>"+e.ini+"</td><td>"+e.score+"</td><td>"+e.date+"</td>";
+      tb.appendChild(tr);
+    });
+  }
+  $("stats").classList.add("on");
+}
+
+function openSettings(){
+  hideAllOverlays();
+  $("bbN").value=bbox.north; $("bbS").value=bbox.south;
+  $("bbW").value=bbox.west;  $("bbE").value=bbox.east;
+  $("settings").classList.add("on");
+}
+
+function toast(msg){
+  var t = $("toast"); t.textContent = msg; t.classList.add("on");
+  clearTimeout(t._tm); t._tm = setTimeout(function(){ t.classList.remove("on"); }, 2600);
+}
+
+/* ================= WIRE UP ================= */
+$("startLocate").addEventListener("click", function(){ startDrill("locate"); });
+$("startIdentify").addEventListener("click", function(){ startDrill("identify"); });
+$("openStats").addEventListener("click", openStats);
+$("openSettings").addEventListener("click", openSettings);
+$("statsBack").addEventListener("click", function(){ hideAllOverlays(); $("home").classList.add("on"); });
+$("settingsBack").addEventListener("click", function(){ hideAllOverlays(); $("home").classList.add("on"); });
+$("nextBtn").addEventListener("click", nextQuestion);
+$("quitBtn").addEventListener("click", quitDrill);
+$("retryBtn").addEventListener("click", function(){ loadStreets(true); });
+$("refreshData").addEventListener("click", function(){ loadStreets(true); });
+
+$("sumAgain").addEventListener("click", function(){
+  logBoard();
+  var mode = drill.mode;
+  $("summary").classList.remove("on");
+  startDrill(mode);
+});
+$("sumHome").addEventListener("click", function(){
+  logBoard();
+  hideAllOverlays(); $("home").classList.add("on"); drill=null;
+});
+$("resetProgress").addEventListener("click", function(){
+  if(confirm("Reset all street mastery progress on this device?")){
+    srs={}; save(LS.srs,srs); openStats(); toast("Progress reset.");
+  }
+});
+$("saveSettings").addEventListener("click", function(){
+  var n=parseFloat($("bbN").value), s=parseFloat($("bbS").value),
+      w=parseFloat($("bbW").value), e=parseFloat($("bbE").value);
+  if([n,s,w,e].some(isNaN) || n<=s || e<=w){ toast("Check those coordinates — north must beat south, east must beat west."); return; }
+  bbox = { north:n, south:s, west:w, east:e };
+  save(LS.bbox, bbox);
+  hideAllOverlays(); $("home").classList.add("on");
+  loadStreets(true);
+});
+
+/* ================= BOOT ================= */
+initMap();
+loadStreets(false);
+
+})();
+</script>
+</body>
+</html>
